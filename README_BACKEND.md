@@ -42,3 +42,41 @@ values ('UUID-DO-USUARIO-AUTH', 'UUID-DA-ORGANIZACAO', 'Administrador', 'admin',
 - O campo ocorrência ainda é texto livre na interface; a sincronização do operador depende de ocorrência e atribuição previamente cadastradas.
 - O mecanismo de duplicidade é uma triagem heurística, não substitui confirmação humana e pode sinalizar falsos positivos.
 - A migration é uma base inicial: faça revisão de segurança, teste em projeto Supabase separado e validação jurídica/privacidade antes de dados reais.
+
+
+## Instalação consolidada dos 3 perfis (arquivo único)
+
+Use o arquivo `supabase/INSTALACAO_3_PERFIS.sql` para instalar a estrutura consolidada e as permissões dos perfis `developer`, `admin` e `operator`. Execute em projeto Supabase de teste antes de produção. O script pode ser reaplicado para atualizar políticas, mas revise os dados existentes antes de qualquer migração.
+
+### Criar o Desenvolvedor principal
+1. Execute o instalador SQL.
+2. No Supabase, abra **Authentication → Users → Add user** e crie o usuário com e-mail `engenharia@petrycostel.com.br`. Defina uma senha nova no próprio Supabase; não use senha compartilhada na conversa nem coloque senha no JavaScript.
+3. Copie o UUID desse usuário.
+4. No SQL Editor, execute o bloco abaixo. Ele cria/recupera a organização CREA-RS e associa o usuário ao perfil Desenvolvedor. Substitua `UUID_AUTH` pelo UUID copiado e ajuste o nome se necessário:
+
+```sql
+insert into public.organizations(name)
+select 'CREA-RS'
+where not exists (select 1 from public.organizations where lower(name)=lower('CREA-RS'));
+
+insert into public.profiles(id, organization_id, full_name, role, active)
+select 'UUID_AUTH'::uuid, o.id, 'PedroCPetry', 'developer', true
+from public.organizations o
+where lower(o.name)=lower('CREA-RS')
+order by o.created_at
+limit 1
+on conflict (id) do update
+set full_name=excluded.full_name, role='developer', active=true, organization_id=excluded.organization_id;
+```
+
+5. Faça login no site. O sistema consultará o perfil ativo no banco.
+
+### Cadastro dos outros perfis
+- **Administrador:** criar conta em Authentication; inserir perfil com `role='admin'` na organização correspondente. O desenvolvedor pode cadastrar/promover; administradores não podem criar desenvolvedores.
+- **Operador:** criar conta em Authentication; inserir perfil com `role='operator'`; atribuir ocorrência/zoneamento ao operador.
+
+### Limites importantes
+- O instalador cria as permissões no banco, mas não cria usuários Auth automaticamente.
+- A exclusão lógica de laudo pelo operador exige que a interface envie `deleted_at`, `deleted_by` e `delete_reason`; a interface atual ainda precisa receber os botões e fluxo de arquivar/excluir.
+- Exclusão de usuário no Auth (além do perfil em `public.profiles`) exige função administrativa segura no servidor; nunca use `service_role` no frontend.
+- Este pacote é base de backend e deve ser validado em ambiente de teste antes de dados oficiais.
